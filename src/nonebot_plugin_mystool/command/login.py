@@ -1,10 +1,11 @@
 import asyncio
 import json
 import math
-from typing import Dict, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
-from nonebot import on_command
-from nonebot.adapters.onebot.v11 import MessageEvent as OneBotV11MessageEvent, MessageSegment as OneBotV11MessageSegment
+from nonebot import on_command, Bot
+from nonebot.adapters.onebot.v11 import MessageEvent as OneBotV11MessageEvent, MessageSegment as OneBotV11MessageSegment, \
+    Bot as OneBotV11Bot
 from nonebot.adapters.qq import MessageSegment as QQGuildMessageSegment, DirectMessageCreateEvent, \
     MessageEvent as QQGuildMessageEvent
 from nonebot.adapters.qq.exception import AuditException
@@ -32,7 +33,7 @@ CommandRegistry.set_usage(
     get_cookie,
     CommandUsage(
         name="登录",
-        description="使用米游社 App 扫描米哈游启动器二维码，绑定米游社账户。",
+        description="使用米游社 App 扫描二维码绑定米游社账户，私聊群聊均可。",
     ),
 )
 CommandRegistry.set_usage(
@@ -137,16 +138,34 @@ async def _send_qr(matcher: Matcher, event: GeneralMessageEvent, url: str):
         await matcher.finish("⚠️当前平台不支持发送登录二维码")
         return
     try:
-        await matcher.send(image)
+        return await matcher.send(image)
     except (ActionFailed, AuditException):
         logger.exception("发送米哈游登录二维码失败")
         await matcher.finish("⚠️发送二维码失败，无法登录")
 
 
+def _sent_msg_id(receipt: Any) -> Optional[int]:
+    """从 matcher.send 的返回值中提取 message_id（OneBot V11）。"""
+    if isinstance(receipt, dict):
+        msg_id = receipt.get("id")
+        if msg_id is not None:
+            return int(msg_id)
+    return None
+
+
+async def _recall_login_msgs(bot: Bot, msg_ids: List[int]):
+    """撤回登录二维码相关消息，仅 OneBot V11 支持。"""
+    if not isinstance(bot, OneBotV11Bot):
+        return
+    for msg_id in msg_ids:
+        try:
+            await bot.delete_msg(message_id=msg_id)
+        except (ActionFailed, Exception):
+            logger.exception(f"撤回登录二维码消息失败: {msg_id}")
+
+
 @get_cookie.handle()
-async def handle_qr_login(event: Union[GeneralMessageEvent]):
-    if isinstance(event, GeneralGroupMessageEvent):
-        await get_cookie.finish("⚠️为了保护您的账户安全，请私聊使用『/登录』。")
+async def handle_qr_login(event: Union[GeneralMessageEvent], bot: Bot):
     error = _check_user_access(event)
     if error:
         await get_cookie.finish(error)
@@ -160,33 +179,56 @@ async def handle_qr_login(event: Union[GeneralMessageEvent]):
         if not status or not result:
             await get_cookie.finish("⚠️创建米哈游登录二维码失败，请稍后重试。")
         qrcode_url, ticket, device_id = result
-        await get_cookie.send("请使用米游社 App 扫描下面的登录二维码，并在 App 内确认登录。")
-        await _send_qr(get_cookie, event, qrcode_url)
+        # 记录扫码提示与二维码消息，扫码成功或 118 秒后撤回（防止二维码泄露被扫）
+        recall_ids: List[int] = []
+        prompt_id = _sent_msg_id(
+            await get_cookie.send("请使用米游社 App 扫描下面的登录二维码，并在 App 内确认登录。"))
+        if prompt_id is not None:
+            recall_ids.append(prompt_id)
+        qr_id = _sent_msg_id(await _send_qr(get_cookie, event, qrcode_url))
+        if qr_id is not None:
+            recall_ids.append(qr_id)
 
-        interval = max(float(plugin_config.preference.qrcode_query_interval), 0.1)
-        wait_time = max(float(plugin_config.preference.qrcode_wait_time), interval)
-        query_times = max(1, math.ceil(wait_time / interval))
-        scanned = False
-        cookies = None
-        for _ in range(query_times):
-            await asyncio.sleep(interval)
-            status, result = await query_qr_login_status(ticket, device_id)
-            if not status or not result:
-                if status.incorrect_return:
-                    await get_cookie.finish("⚠️二维码已过期或登录请求失效，请重新发送『/登录』。")
-                continue
-            qr_status, cookies = result
-            if qr_status == "Scanned" and not scanned:
-                scanned = True
-                await get_cookie.send("二维码已扫描，请在米游社 App 内确认登录。")
-            if qr_status == "Confirmed" and cookies:
-                break
-        else:
-            await get_cookie.finish("⚠️等待扫码确认超时，请重新发送『/登录』。")
+        async def _timed_recall():
+            await asyncio.sleep(118)
+            await _recall_login_msgs(bot, recall_ids)
 
-        if not cookies or not await _save_account(event, cookies, device_id):
-            await get_cookie.finish("⚠️扫码登录成功，但获取完整 Cookies 失败；原有账户数据未被覆盖。")
-        await get_cookie.finish(f"🎉米游社账户 {cookies.bbs_uid} 绑定成功")
+        recall_task = asyncio.create_task(_timed_recall()) if recall_ids else None
+
+        async def _recall_now():
+            if recall_task and not recall_task.done():
+                recall_task.cancel()
+            await _recall_login_msgs(bot, recall_ids)
+
+        try:
+            interval = max(float(plugin_config.preference.qrcode_query_interval), 0.1)
+            wait_time = max(float(plugin_config.preference.qrcode_wait_time), interval)
+            query_times = max(1, math.ceil(wait_time / interval))
+            scanned = False
+            cookies = None
+            for _ in range(query_times):
+                await asyncio.sleep(interval)
+                status, result = await query_qr_login_status(ticket, device_id)
+                if not status or not result:
+                    if status.incorrect_return:
+                        await get_cookie.finish("⚠️二维码已过期或登录请求失效，请重新发送『/登录』。")
+                    continue
+                qr_status, cookies = result
+                if qr_status == "Scanned" and not scanned:
+                    scanned = True
+                    await _recall_now()
+                    await get_cookie.send("二维码已扫描，请在米游社 App 内确认登录。")
+                if qr_status == "Confirmed" and cookies:
+                    break
+            else:
+                await get_cookie.finish("⚠️等待扫码确认超时，请重新发送『/登录』。")
+
+            if not cookies or not await _save_account(event, cookies, device_id):
+                await get_cookie.finish("⚠️扫码登录成功，但获取完整 Cookies 失败；原有账户数据未被覆盖。")
+            await get_cookie.finish(f"🎉米游社账户 {cookies.bbs_uid} 绑定成功")
+        finally:
+            if recall_task and not recall_task.done():
+                recall_task.cancel()
 
 
 @password_login.handle()
