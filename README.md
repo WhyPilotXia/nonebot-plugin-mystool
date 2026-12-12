@@ -14,8 +14,16 @@
 # mysTool - 米游社辅助工具插件
 
 > [!Note]
-> 目前本项目基本不再新增功能，问题修复可能也会比较迟，主要是由于当前项目代码可维护性较差（\
-> 以及个人时间安排等。未来可能考虑彻底重做一次
+> 20261212根据最新apk接口续命版
+> 
+
+## 图示
+
+<img width="1280" height="2816" alt="c7053f61316ef4f8a023a971d26dd7f2_720" src="https://github.com/user-attachments/assets/3019b7e9-f0bf-442b-ac44-bd784b935935" />
+
+<img width="1280" height="2816" alt="72ba5eb541b5c4358d1b5048f5197851_720" src="https://github.com/user-attachments/assets/dcf12a1b-ea06-46a5-a4ec-b643d32ada4c" />
+
+<img width="563" height="375" alt="image" src="https://github.com/user-attachments/assets/6323588f-0fa8-4a39-9ba7-52dd55accce4" />
 
 ## ⚡ 功能和特性
 
