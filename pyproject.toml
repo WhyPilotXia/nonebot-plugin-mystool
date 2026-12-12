@@ -1,11 +1,13 @@
 [tool.poetry]
 name = "nonebot-plugin-mystool"
-version = "2.10.1.post1"
+version = "2.10.2"
 description = "QQ聊天、频道机器人插件 | 米游社工具-每日米游币任务、游戏签到、商品兑换、免抓包登录、原神崩铁便笺提醒"
 license = "MIT"
 authors = [
   "Ljzd-PRO <me@ljzd.link>",
-  "Everything0519 <598139245@qq.com>"
+  "Everything0519 <598139245@qq.com>",
+  "RhedarLiu <RhedarLiu@users.noreply.github.com>",
+  "WhyPilotXia <WhyPilotXia@users.noreply.github.com>"
 ]
 readme = "README.md"
 homepage = "https://github.com/Ljzd-PRO/nonebot-plugin-mystool"
@@ -35,7 +37,8 @@ nonebot-adapter-qq = "^1.1.2"
 tenacity = ">=8.2.3,<10.0.0"
 qrcode = ">=7.4.2,<9.0.0"
 cryptography = ">=42,<47"
-pydantic = "^1.10.14"
+pydantic = ">=2,<3"
+pydantic-settings = ">=2,<3"
 nonebot2 = ">=2.0.0"
 pytz = ">=2023.4,<2025.0"
 

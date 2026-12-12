@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from httpx import Cookies
 from nonebot.log import logger
-from pydantic import BaseModel, ValidationError, validator, Field
+from pydantic import BaseModel, ValidationError, field_validator, Field
 
 from .._version import __version__
 from ..model.common import data_path, BaseModelWithSetter, Address, BaseModelWithUpdate, Good, GameRecord
@@ -88,24 +88,24 @@ class BBSCookies(BaseModelWithSetter, BaseModelWithUpdate):
     >>> assert bbs_cookies.stuid == "456"
     >>> assert bbs_cookies.stoken == "abc"
     """
-    stuid: Optional[str]
+    stuid: Optional[str] = None
     """米游社UID"""
-    ltuid: Optional[str]
+    ltuid: Optional[str] = None
     """米游社UID"""
-    account_id: Optional[str]
+    account_id: Optional[str] = None
     """米游社UID"""
-    login_uid: Optional[str]
+    login_uid: Optional[str] = None
     """米游社UID"""
 
-    stoken_v1: Optional[str]
+    stoken_v1: Optional[str] = None
     """保存stoken_v1，方便后续使用"""
-    stoken_v2: Optional[str]
+    stoken_v2: Optional[str] = None
     """保存stoken_v2，方便后续使用"""
 
-    cookie_token: Optional[str]
-    login_ticket: Optional[str]
-    ltoken: Optional[str]
-    mid: Optional[str]
+    cookie_token: Optional[str] = None
+    login_ticket: Optional[str] = None
+    ltoken: Optional[str] = None
+    mid: Optional[str] = None
 
     def __init__(self, **data: Any):
         super().__init__(**data)
@@ -114,8 +114,12 @@ class BBSCookies(BaseModelWithSetter, BaseModelWithUpdate):
             self.stoken = stoken
 
     def is_correct(self) -> bool:
-        """判断是否为正确的Cookies"""
-        if self.bbs_uid and self.stoken and self.cookie_token:
+        """判断是否为正确的Cookies
+
+        web 扫码链路不再下发 stoken（插件功能均不依赖 stoken），
+        因此有 uid + cookie_token + mid 即视为完整。
+        """
+        if self.bbs_uid and self.cookie_token and (self.stoken or self.mid):
             return True
         else:
             return False
@@ -165,7 +169,7 @@ class BBSCookies(BaseModelWithSetter, BaseModelWithUpdate):
     def update(self, cookies: Union[Dict[str, str], Cookies, "BBSCookies"]):
         """更新 Cookies，仅合并有值的字段，并且不修改调用方传入的字典。"""
         if isinstance(cookies, BBSCookies):
-            cookies = cookies.dict(exclude_none=True)
+            cookies = cookies.model_dump(exclude_none=True)
         else:
             cookies = dict(cookies)
 
@@ -179,13 +183,13 @@ class BBSCookies(BaseModelWithSetter, BaseModelWithUpdate):
         # 部分登录结果中的 None 不应覆盖原来仍然有效的 Cookie。
         return super().update({key: value for key, value in cookies.items() if value is not None})
 
-    def dict(self, *,
-             include: Optional[Union['AbstractSetIntStr', 'MappingIntStrAny']] = None,
-             exclude: Optional[Union['AbstractSetIntStr', 'MappingIntStrAny']] = None,
-             by_alias: bool = False,
-             skip_defaults: Optional[bool] = None, exclude_unset: bool = False, exclude_defaults: bool = False,
-             exclude_none: bool = False, v2_stoken: bool = False,
-             cookie_type: bool = False) -> 'DictStrAny':
+    def model_dump(self, *,
+                   include: Optional[Union['AbstractSetIntStr', 'MappingIntStrAny']] = None,
+                   exclude: Optional[Union['AbstractSetIntStr', 'MappingIntStrAny']] = None,
+                   by_alias: bool = False,
+                   skip_defaults: Optional[bool] = None, exclude_unset: bool = False, exclude_defaults: bool = False,
+                   exclude_none: bool = False, v2_stoken: bool = False,
+                   cookie_type: bool = False) -> 'DictStrAny':
         """
         获取Cookies字典
 
@@ -194,9 +198,8 @@ class BBSCookies(BaseModelWithSetter, BaseModelWithUpdate):
         """
         # 保证 stuid, ltuid 等字段存在
         self.bbs_uid = self.bbs_uid
-        cookies_dict = super().dict(include=include, exclude=exclude, by_alias=by_alias, skip_defaults=skip_defaults,
-                                    exclude_unset=exclude_unset, exclude_defaults=exclude_defaults,
-                                    exclude_none=exclude_none)
+        cookies_dict = super().model_dump(include=include, exclude=exclude, by_alias=by_alias, exclude_unset=exclude_unset,
+                                    exclude_defaults=exclude_defaults, exclude_none=exclude_none)
         if v2_stoken and self.stoken_v2:
             cookies_dict["stoken"] = self.stoken_v2
         else:
@@ -214,7 +217,23 @@ class BBSCookies(BaseModelWithSetter, BaseModelWithUpdate):
                     empty_key.add(key)
             [cookies_dict.pop(key) for key in empty_key]
 
+            # v2 凭证额外以官方 v2 cookie 名输出，对齐新版 BBS 接口的鉴权方式
+            if self.cookie_token and self.cookie_token.startswith("v2_"):
+                cookies_dict.setdefault("cookie_token_v2", self.cookie_token)
+            if self.ltoken and self.ltoken.startswith("v2_"):
+                cookies_dict.setdefault("ltoken_v2", self.ltoken)
+            if self.mid:
+                cookies_dict.setdefault("account_mid_v2", self.mid)
+                cookies_dict.setdefault("ltmid_v2", self.mid)
+            if self.bbs_uid:
+                cookies_dict.setdefault("account_id_v2", self.bbs_uid)
+                cookies_dict.setdefault("ltuid_v2", self.bbs_uid)
+
         return cookies_dict
+
+    def dict(self, **kwargs):
+        """Backwards-compatible alias for model_dump."""
+        return self.model_dump(**kwargs)
 
 
 class UserAccount(BaseModelWithSetter):
@@ -230,18 +249,18 @@ class UserAccount(BaseModelWithSetter):
     >>> user_account.bbs_uid = "123"
     >>> assert user_account.bbs_uid == "123"
     """
-    phone_number: Optional[str]
+    phone_number: Optional[str] = None
     """手机号"""
     cookies: BBSCookies
     """Cookies"""
-    address: Optional[Address]
+    address: Optional[Address] = None
     """收货地址"""
 
     device_id_ios: str
     """iOS设备用 deviceID"""
     device_id_android: str
     """安卓设备用 deviceID"""
-    device_fp: Optional[str]
+    device_fp: Optional[str] = None
     """iOS设备用 deviceFp"""
     enable_mission: bool = True
     '''是否开启米游币任务计划'''
@@ -304,11 +323,11 @@ class ExchangePlan(BaseModel):
 
     good: Good
     """商品"""
-    address: Optional[Address]
+    address: Optional[Address] = None
     """地址ID"""
     account: UserAccount
     """米游社账号"""
-    game_record: Optional[GameRecord]
+    game_record: Optional[GameRecord] = None
     """商品对应的游戏的玩家账号"""
 
     def __hash__(self):
@@ -328,7 +347,7 @@ class ExchangePlan(BaseModel):
         def __hash__(self):
             return self._hash
 
-    def dict(
+    def model_dump(
             self,
             *,
             include: Optional[Union['AbstractSetIntStr', 'MappingIntStrAny']] = None,
@@ -342,12 +361,16 @@ class ExchangePlan(BaseModel):
         """
         重写 dict 方法，使其返回的 dict 可以被 hash
         """
-        normal_dict = super().dict(include=include, exclude=exclude, by_alias=by_alias, skip_defaults=skip_defaults,
+        normal_dict = super().model_dump(include=include, exclude=exclude, by_alias=by_alias,
                                    exclude_unset=exclude_unset, exclude_defaults=exclude_defaults,
                                    exclude_none=exclude_none)
         hashable_dict = ExchangePlan.CustomDict(normal_dict)
         hashable_dict._hash = hash(self)
         return hashable_dict
+
+    def dict(self, **kwargs):
+        """Backwards-compatible alias for model_dump."""
+        return self.model_dump(**kwargs)
 
 
 class ExchangeResult(BaseModel):
@@ -385,7 +408,7 @@ class UserData(BaseModelWithSetter):
     """
     enable_notice: bool = True
     """是否开启通知"""
-    geetest_url: Optional[str]
+    geetest_url: Optional[str] = None
     '''极验Geetest人机验证打码接口URL'''
     geetest_params: Optional[Dict[str, Any]] = None
     '''极验Geetest人机验证打码API发送的参数（除gt，challenge外）'''
@@ -400,7 +423,8 @@ class UserData(BaseModelWithSetter):
     accounts: Dict[str, UserAccount] = {}
     """储存一些已绑定的账号数据"""
 
-    @validator("uuid")
+    @field_validator("uuid")
+    @classmethod
     def uuid_validator(cls, v):
         """
         验证UUID是否为合法的UUIDv4
@@ -417,7 +441,7 @@ class UserData(BaseModelWithSetter):
         exchange_plans = self.exchange_plans
         self.exchange_plans = set()
         for plan in exchange_plans:
-            plan = ExchangePlan.parse_obj(plan)
+            plan = ExchangePlan.model_validate(plan)
             self.exchange_plans.add(plan)
 
         if self.uuid is None:
@@ -472,9 +496,6 @@ class PluginData(BaseModel):
         super().__init__(**data)
         self.do_user_bind(write=True)
 
-    class Config:
-        json_encoders = UserAccount.Config.json_encoders
-
 
 class PluginDataManager:
     plugin_data: Optional[PluginData] = None
@@ -490,7 +511,7 @@ class PluginDataManager:
                 with open(plugin_data_path, "r") as f:
                     plugin_data_dict = json.load(f)
                 # 读取完整的插件数据
-                cls.plugin_data = PluginData.parse_obj(plugin_data_dict)
+                cls.plugin_data = PluginData.model_validate(plugin_data_dict)
             except (ValidationError, JSONDecodeError):
                 logger.exception(f"读取插件数据文件失败，请检查插件数据文件 {plugin_data_path} 格式是否正确")
                 raise
@@ -501,7 +522,7 @@ class PluginDataManager:
         else:
             cls.plugin_data = PluginData()
             try:
-                str_data = cls.plugin_data.json(indent=4)
+                str_data = cls.plugin_data.model_dump_json(indent=4)
                 plugin_data_path.parent.mkdir(parents=True, exist_ok=True)
                 with open(plugin_data_path, "w", encoding="utf-8") as f:
                     f.write(str_data)
@@ -519,7 +540,7 @@ class PluginDataManager:
         :return: 是否成功
         """
         try:
-            str_data = cls.plugin_data.json(indent=4)
+            str_data = cls.plugin_data.model_dump_json(indent=4)
         except (AttributeError, TypeError, ValueError):
             logger.exception("数据对象序列化失败，可能是数据类型错误")
             return False

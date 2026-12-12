@@ -1,4 +1,4 @@
-import json
+﻿import json
 import time
 from typing import List, Optional, Tuple, Dict, Any, Union, Type
 from urllib.parse import urlencode, urlparse, parse_qs
@@ -15,6 +15,7 @@ from ..model import GameRecord, GameInfo, Good, Address, BaseApiStatus, MmtData,
     plugin_config
 from ..utils import generate_device_id, logger, generate_ds, \
     get_async_retry, generate_seed_id, generate_fp_locally
+from .passport_login import _ds
 
 URL_LOGIN_TICKET_BY_CAPTCHA = "https://webapi.account.mihoyo.com/Api/login_by_mobilecaptcha"
 URL_LOGIN_TICKET_BY_PASSWORD = "https://webapi.account.mihoyo.com/Api/login_by_password"
@@ -78,7 +79,7 @@ HEADERS_PASSPORT_API = {
     # "x-rpc-device_fp": "",
     "x-rpc-client_type": "1",
     "x-rpc-device_id": None,
-    # "x-rpc-app_id": "bll8iq97cem8",
+    "x-rpc-app_id": "bll8iq97cem8",
     "Accept-Language": "zh-CN,zh-Hans;q=0.9",
     "x-rpc-game_biz": "bbs_cn",
     "Accept-Encoding": "gzip, deflate, br",
@@ -345,11 +346,11 @@ class ApiResultHandler(BaseModel):
     """
     content: Dict[str, Any]
     """API返回的JSON对象序列化以后的Dict对象"""
-    data: Optional[Dict[str, Any]]
+    data: Optional[Dict[str, Any]] = None
     """API返回的数据体"""
-    message: Optional[str]
+    message: Optional[str] = None
     """API返回的消息内容"""
-    retcode: Optional[int]
+    retcode: Optional[int] = None
     """API返回的状态码"""
 
     def __init__(self, content: Dict[str, Any]):
@@ -419,14 +420,14 @@ async def get_game_record(account: UserAccount, retry: bool = True) -> Tuple[Bas
                 if api_result.login_expired:
                     logger.info(
                         f"获取用户游戏数据(GameRecord) - 用户 {account.display_name} 登录失效")
-                    logger.debug(f"网络请求返回: {res.text}")
+                    logger.warning(f"网络请求返回: {res.text}")
                     return BaseApiStatus(login_expired=True), None
                 return BaseApiStatus(success=True), list(
                     map(GameRecord.parse_obj, api_result.data["list"]))
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception("获取用户游戏数据(GameRecord) - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True), None
         else:
             logger.exception("获取用户游戏数据(GameRecord) - 请求失败")
@@ -452,7 +453,7 @@ async def get_game_list(retry: bool = True) -> Tuple[BaseApiStatus, Optional[Lis
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception("获取游戏信息(GameInfo) - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True), None
         else:
             logger.exception(f"获取游戏信息(GameInfo) - 请求失败")
@@ -477,13 +478,13 @@ async def get_user_myb(account: UserAccount, retry: bool = True) -> Tuple[BaseAp
                 if api_result.login_expired:
                     logger.info(
                         f"获取用户米游币 - 用户 {account.display_name} 登录失效")
-                    logger.debug(f"网络请求返回: {res.text}")
+                    logger.warning(f"网络请求返回: {res.text}")
                     return BaseApiStatus(login_expired=True), None
                 return BaseApiStatus(success=True), int(api_result.data["points"])
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception(f"获取用户米游币 - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True), None
         else:
             logger.exception(f"获取用户米游币 - 请求失败")
@@ -519,7 +520,7 @@ async def device_login(account: UserAccount, retry: bool = True):
                 if api_result.login_expired:
                     logger.info(
                         f"设备登录(device_login) - 用户 {account.display_name} 登录失效")
-                    logger.debug(f"网络请求返回: {res.text}")
+                    logger.warning(f"网络请求返回: {res.text}")
                     return BaseApiStatus(login_expired=True)
                 if res.json()["message"] != "OK":
                     raise ValueError
@@ -528,7 +529,7 @@ async def device_login(account: UserAccount, retry: bool = True):
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception(f"设备登录(device_login) - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True)
         else:
             logger.exception(f"设备登录(device_login) - 请求失败")
@@ -564,7 +565,7 @@ async def device_save(account: UserAccount, retry: bool = True):
                 if api_result.login_expired:
                     logger.info(
                         f"设备保存(device_save) - 用户 {account.display_name} 登录失效")
-                    logger.debug(f"网络请求返回: {res.text}")
+                    logger.warning(f"网络请求返回: {res.text}")
                     return BaseApiStatus(login_expired=True)
                 if res.json()["message"] != "OK":
                     raise ValueError
@@ -573,7 +574,7 @@ async def device_save(account: UserAccount, retry: bool = True):
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception(f"设备保存(device_save) - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True)
         else:
             logger.exception(f"设备保存(device_save) - 请求失败")
@@ -601,11 +602,11 @@ async def get_good_detail(good: Union[Good, str], retry: bool = True) -> Tuple[G
                 if isinstance(good, Good):
                     return GetGoodDetailStatus(success=True), good.update(api_result.data)
                 else:
-                    return GetGoodDetailStatus(success=True), Good.parse_obj(api_result.data)
+                    return GetGoodDetailStatus(success=True), Good.model_validate(api_result.data)
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception(f"米游币商品兑换 - 获取商品详细信息: 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return GetGoodDetailStatus(incorrect_return=True), None
         else:
             logger.exception(f"米游币商品兑换 - 获取商品详细信息: 网络请求失败")
@@ -632,7 +633,7 @@ async def get_good_games(retry: bool = True) -> Tuple[BaseApiStatus, Optional[Li
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception(f"米游币商品兑换 - 获取商品列表: 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True), None
         else:
             logger.exception("米游币商品兑换 - 获取商品列表: 网络请求失败")
@@ -671,7 +672,7 @@ async def get_good_list(game: str = "", retry: bool = True) -> Tuple[
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception("获取商品信息列表 - 获取商品列表: 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True), None
         else:
             logger.exception("获取商品信息列表 - 获取商品列表: 网络请求失败")
@@ -701,13 +702,13 @@ async def get_address(account: UserAccount, retry: bool = True) -> Tuple[BaseApi
                     if api_result.login_expired:
                         logger.info(
                             f"获取地址数据 - 用户 {account.display_name} 登录失效")
-                        logger.debug(f"网络请求返回: {res.text}")
+                        logger.warning(f"网络请求返回: {res.text}")
                         return BaseApiStatus(login_expired=True), None
                 address_list = list(map(Address.parse_obj, api_result.data["list"]))
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception("获取地址数据 - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True), None
         else:
             logger.exception("获取地址数据 - 请求失败")
@@ -759,7 +760,7 @@ async def check_registrable(phone_number: int, keep_client: bool = False, retry:
             await client.aclose()
         if is_incorrect_return(e):
             logger.exception(f"检查用户 {phone_number} 是否可以注册 - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True), None, device_id, client
         else:
             logger.exception(f"检查用户 {phone_number} 是否可以注册 - 请求失败")
@@ -809,13 +810,13 @@ async def create_mmt(client: Optional[httpx.AsyncClient] = None,
                     async with httpx.AsyncClient() as client:
                         res = await request()
                 api_result = ApiResultHandler(res.json())
-                return BaseApiStatus(success=True), MmtData.parse_obj(api_result.data["mmt_data"]), device_id, client
+                return BaseApiStatus(success=True), MmtData.model_validate(api_result.data["mmt_data"]), device_id, client
     except tenacity.RetryError as e:
         if client:
             await client.aclose()
         if is_incorrect_return(e):
             logger.exception("获取短信验证-人机验证任务(create_mmt) - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True), None, device_id, client
         else:
             logger.exception("获取短信验证-人机验证任务(create_mmt) - 请求失败")
@@ -904,7 +905,7 @@ async def create_mobile_captcha(phone_number: str,
             await client.aclose()
         if is_incorrect_return(e):
             logger.exception("发送短信验证码 - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return CreateMobileCaptchaStatus(incorrect_return=True), client
         else:
             logger.exception("发送短信验证码 - 请求失败")
@@ -963,7 +964,7 @@ async def get_login_ticket_by_captcha(phone_number: str,
                         res = await request()
                 api_result = ApiResultHandler(res.json())
                 if api_result.success:
-                    cookies = BBSCookies.parse_obj(dict_from_cookiejar(
+                    cookies = BBSCookies.model_validate(dict_from_cookiejar(
                         res.cookies.jar))
                     if not cookies.login_ticket:
                         return GetCookieStatus(missing_login_ticket=True), None
@@ -976,11 +977,13 @@ async def get_login_ticket_by_captcha(phone_number: str,
                         "通过短信验证码获取 login_ticket - 验证码错误，但你可以再次尝试登录")
                     return GetCookieStatus(incorrect_captcha=True), None
                 else:
-                    raise IncorrectReturn
+                    raise TypeError(
+                        f"服务器返回数据不正确: retcode={api_result.retcode}, message={api_result.message}"
+                    )
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception(f"通过短信验证码获取 login_ticket: 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return GetCookieStatus(incorrect_return=True), None
         else:
             logger.exception(f"通过短信验证码获取 login_ticket: 网络请求失败")
@@ -1022,7 +1025,7 @@ async def get_multi_token_by_login_ticket(cookies: BBSCookies, retry: bool = Tru
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception(f"通过 login_ticket 获取 stoken: 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return GetCookieStatus(incorrect_return=True), None
         else:
             logger.exception(f"通过 login_ticket 获取 stoken: 网络请求失败")
@@ -1064,7 +1067,7 @@ async def get_cookie_token_by_captcha(phone_number: str, captcha: int, retry: bo
                     logger.info(f"登录米哈游账号 - 验证码错误")
                     return GetCookieStatus(incorrect_captcha=True), None
                 else:
-                    cookies = BBSCookies.parse_obj(dict_from_cookiejar(res.cookies.jar))
+                    cookies = BBSCookies.model_validate(dict_from_cookiejar(res.cookies.jar))
                     if not cookies.cookie_token:
                         return GetCookieStatus(missing_cookie_token=True), None
                     elif not cookies.bbs_uid:
@@ -1074,7 +1077,7 @@ async def get_cookie_token_by_captcha(phone_number: str, captcha: int, retry: bo
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception(f"通过短信验证码获取 cookie_token: 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return GetCookieStatus(incorrect_return=True), None
         else:
             logger.exception(f"通过短信验证码获取 cookie_token: 网络请求失败")
@@ -1116,7 +1119,7 @@ async def get_login_ticket_by_password(account: str, password: str, mmt_data: Mm
                         headers=headers,
                         timeout=plugin_config.preference.timeout
                     )
-                cookies = BBSCookies.parse_obj(dict_from_cookiejar(res.cookies.jar))
+                cookies = BBSCookies.model_validate(dict_from_cookiejar(res.cookies.jar))
                 api_result = ApiResultHandler(res.json())
                 if api_result.success:
                     return GetCookieStatus(success=True), cookies
@@ -1126,7 +1129,7 @@ async def get_login_ticket_by_password(account: str, password: str, mmt_data: Mm
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception(f"使用密码登录获取login_ticket - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return GetCookieStatus(incorrect_return=True), None
         else:
             logger.exception("使用密码登录获取login_ticket - 请求失败")
@@ -1150,6 +1153,9 @@ async def get_cookie_token_by_stoken(cookies: BBSCookies, device_id: str = None,
     """
     headers = HEADERS_PASSPORT_API.copy()
     headers["x-rpc-device_id"] = device_id if device_id else generate_device_id()
+    headers["x-rpc-sys_version"] = plugin_env.device_config.X_RPC_SYS_VERSION
+    headers.setdefault("x-rpc-aigis", "")
+    headers["DS"] = _ds("")
     if not cookies.stoken_v2:
         return GetCookieStatus(missing_stoken_v2=True), None
     try:
@@ -1172,12 +1178,14 @@ async def get_cookie_token_by_stoken(cookies: BBSCookies, device_id: str = None,
                     logger.warning("通过 stoken 获取 cookie_token: 登录失效")
                     return GetCookieStatus(login_expired=True), None
                 else:
-                    raise IncorrectReturn
+                    raise TypeError(
+                        f"服务器返回数据不正确: retcode={api_result.retcode}, message={api_result.message}"
+                    )
 
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception("通过 stoken 获取 cookie_token: 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return GetCookieStatus(incorrect_return=True), None
         else:
             logger.exception("通过 stoken 获取 cookie_token: 网络请求失败")
@@ -1228,12 +1236,14 @@ async def get_stoken_v2_by_v1(cookies: BBSCookies, device_id: str = None, retry:
                     logger.warning(f"通过 stoken_v1 获取 stoken_v2: 登录失效")
                     return GetCookieStatus(login_expired=True), None
                 else:
-                    raise IncorrectReturn
+                    raise TypeError(
+                        f"服务器返回数据不正确: retcode={api_result.retcode}, message={api_result.message}"
+                    )
 
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception("通过 stoken_v1 获取 stoken_v2: 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return GetCookieStatus(incorrect_return=True), None
         else:
             logger.exception("通过 stoken_v1 获取 stoken_v2: 网络请求失败")
@@ -1257,6 +1267,9 @@ async def get_ltoken_by_stoken(cookies: BBSCookies, device_id: str = None, retry
     """
     headers = HEADERS_PASSPORT_API.copy()
     headers["x-rpc-device_id"] = device_id if device_id else generate_device_id()
+    headers["x-rpc-sys_version"] = plugin_env.device_config.X_RPC_SYS_VERSION
+    headers.setdefault("x-rpc-aigis", "")
+    headers["DS"] = _ds("")
     if not cookies.stoken_v2:
         return GetCookieStatus(missing_stoken_v2=True), None
     if not cookies.mid:
@@ -1279,12 +1292,14 @@ async def get_ltoken_by_stoken(cookies: BBSCookies, device_id: str = None, retry
                     logger.warning("通过 stoken 获取 ltoken: 登录失效")
                     return GetCookieStatus(login_expired=True), None
                 else:
-                    raise IncorrectReturn
+                    raise TypeError(
+                        f"服务器返回数据不正确: retcode={api_result.retcode}, message={api_result.message}"
+                    )
 
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception("通过 stoken 获取 ltoken: 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return GetCookieStatus(incorrect_return=True), None
         else:
             logger.exception("通过 stoken 获取 ltoken: 网络请求失败")
@@ -1342,7 +1357,7 @@ async def get_device_fp(device_id: str, retry: bool = True) -> Tuple[GetFpStatus
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception("获取 x-rpc-device_fp: 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return GetFpStatus(incorrect_return=True), None
         else:
             logger.exception("获取 x-rpc-device_fp: 网络请求失败")
@@ -1384,23 +1399,23 @@ async def good_exchange(plan: ExchangePlan) -> Tuple[ExchangeStatus, Optional[Ex
         if api_result.login_expired:
             logger.info(
                 f"米游币商品兑换 - 执行兑换: 用户 {plan.account.display_name} 登录失效 - 请求发送时间: {start_time}")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return ExchangeStatus(login_expired=True), None
         if api_result.success:
             logger.info(
                 f"米游币商品兑换: 用户 {plan.account.display_name} 商品 {plan.good.goods_id} 兑换成功！可以自行确认 - 请求发送时间: {start_time}")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return ExchangeStatus(success=True), ExchangeResult(result=True, return_data=res.json(), plan=plan)
         else:
             logger.info(
                 f"米游币商品兑换: 用户 {plan.account.display_name} 商品 {plan.good.goods_id} 兑换失败，可以自行确认 - 请求发送时间: {start_time}")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return ExchangeStatus(success=True), ExchangeResult(result=False, return_data=res.json(), plan=plan)
     except Exception as e:
         if is_incorrect_return(e):
             logger.error(
                 f"米游币商品兑换: 用户 {plan.account.display_name} 商品 {plan.good.goods_id} 服务器没有正确返回 - 请求发送时间: {start_time}")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return ExchangeStatus(incorrect_return=True), None
         else:
             logger.exception(
@@ -1443,23 +1458,23 @@ def good_exchange_sync(plan: ExchangePlan) -> Tuple[ExchangeStatus, Optional[Exc
         if api_result.login_expired:
             logger.info(
                 f"米游币商品兑换 - 执行兑换: 用户 {plan.account.display_name} 登录失效 - 请求发送时间: {start_time}")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return ExchangeStatus(login_expired=True), None
         if api_result.success:
             logger.info(
                 f"米游币商品兑换: 用户 {plan.account.display_name} 商品 {plan.good.goods_id} 兑换成功！可以自行确认 - 请求发送时间: {start_time}")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return ExchangeStatus(success=True), ExchangeResult(result=True, return_data=res.json(), plan=plan)
         else:
             logger.info(
                 f"米游币商品兑换: 用户 {plan.account.display_name} 商品 {plan.good.goods_id} 兑换失败，可以自行确认 - 请求发送时间: {start_time}")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return ExchangeStatus(success=True), ExchangeResult(result=False, return_data=res.json(), plan=plan)
     except Exception as e:
         if is_incorrect_return(e):
             logger.error(
                 f"米游币商品兑换: 用户 {plan.account.display_name} 商品 {plan.good.goods_id} 服务器没有正确返回 - 请求发送时间: {start_time}")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return ExchangeStatus(incorrect_return=True), None
         else:
             logger.exception(
@@ -1513,17 +1528,17 @@ async def genshin_note(account: UserAccount) -> Tuple[
                         if api_result.login_expired:
                             logger.info(
                                 f"原神实时便笺: 用户 {account.display_name} 登录失效")
-                            logger.debug(f"网络请求返回: {res.text}")
+                            logger.warning(f"网络请求返回: {res.text}")
                             return GenshinNoteStatus(login_expired=True), None
 
                         if api_result.invalid_ds:
                             logger.info(
                                 f"原神实时便笺: 用户 {account.display_name} DS 校验失败")
-                            logger.debug(f"网络请求返回: {res.text}")
+                            logger.warning(f"网络请求返回: {res.text}")
                         if api_result.retcode == 1034:
                             logger.info(
                                 f"原神实时便笺: 用户 {account.display_name} 可能被验证码阻拦")
-                            logger.debug(f"网络请求返回: {res.text}")
+                            logger.warning(f"网络请求返回: {res.text}")
                         if not api_result.success:
                             headers["DS"] = generate_ds()
                             headers["x-rpc-device_id"] = account.device_id_ios
@@ -1536,12 +1551,12 @@ async def genshin_note(account: UserAccount) -> Tuple[
                                 )
                             api_result = ApiResultHandler(res.json())
                             return GenshinNoteStatus(success=True), \
-                                GenshinNote.parse_obj(api_result.data)
-                        return GenshinNoteStatus(success=True), GenshinNote.parse_obj(api_result.data)
+                                GenshinNote.model_validate(api_result.data)
+                        return GenshinNoteStatus(success=True), GenshinNote.model_validate(api_result.data)
             except tenacity.RetryError as e:
                 if is_incorrect_return(e):
                     logger.exception(f"原神实时便笺: 服务器没有正确返回")
-                    logger.debug(f"网络请求返回: {res.text}")
+                    logger.warning(f"网络请求返回: {res.text}")
                     return GenshinNoteStatus(incorrect_return=True), None
                 else:
                     logger.exception(f"原神实时便笺: 请求失败")
@@ -1590,22 +1605,22 @@ async def starrail_note(account: UserAccount) -> Tuple[
                         if api_result.login_expired:
                             logger.info(
                                 f"崩铁实时便笺: 用户 {account.display_name} 登录失效")
-                            logger.debug(f"网络请求返回: {res.text}")
+                            logger.warning(f"网络请求返回: {res.text}")
                             return StarRailNoteStatus(login_expired=True), None
 
                         if api_result.invalid_ds:
                             logger.info(
                                 f"崩铁实时便笺: 用户 {account.display_name} DS 校验失败")
-                            logger.debug(f"网络请求返回: {res.text}")
+                            logger.warning(f"网络请求返回: {res.text}")
                         if api_result.retcode == 1034:
                             logger.info(
                                 f"崩铁实时便笺: 用户 {account.display_name} 可能被验证码阻拦")
-                            logger.debug(f"网络请求返回: {res.text}")
-                        return StarRailNoteStatus(success=True), StarRailNote.parse_obj(api_result.data)
+                            logger.warning(f"网络请求返回: {res.text}")
+                        return StarRailNoteStatus(success=True), StarRailNote.model_validate(api_result.data)
             except tenacity.RetryError as e:
                 if is_incorrect_return(e):
                     logger.exception("崩铁实时便笺: 服务器没有正确返回")
-                    logger.debug(f"网络请求返回: {res.text}")
+                    logger.warning(f"网络请求返回: {res.text}")
                     return StarRailNoteStatus(incorrect_return=True), None
                 else:
                     logger.exception("崩铁实时便笺: 请求失败")
@@ -1641,11 +1656,11 @@ async def create_verification(
                         timeout=plugin_config.preference.timeout
                     )
                 api_result = ApiResultHandler(res.json())
-                return BaseApiStatus(success=True), MmtData.parse_obj(api_result.data)
+                return BaseApiStatus(success=True), MmtData.model_validate(api_result.data)
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception("创建人机验证任务(create_verification) - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True), None
         else:
             logger.exception("创建人机验证任务(create_verification) - 请求失败")
@@ -1695,7 +1710,7 @@ async def verify_verification(
     except tenacity.RetryError as e:
         if is_incorrect_return(e):
             logger.exception("验证人机验证结果(verify_verification) - 服务器没有正确返回")
-            logger.debug(f"网络请求返回: {res.text}")
+            logger.warning(f"网络请求返回: {res.text}")
             return BaseApiStatus(incorrect_return=True)
         else:
             logger.exception("验证人机验证结果(verify_verification) - 请求失败")

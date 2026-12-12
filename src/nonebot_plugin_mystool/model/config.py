@@ -6,7 +6,8 @@ from typing import Union, Optional, Tuple, Any, Dict, TYPE_CHECKING
 
 import nonebot
 from nonebot.log import logger
-from pydantic import BaseModel, BaseSettings, validator
+from pydantic import BaseModel, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..model.common import data_path
 
@@ -74,7 +75,7 @@ class Preference(BaseModel):
     '''每次检查原神便笺间隔，单位为分钟'''
     global_geetest: bool = False
     '''是否使用插件配置的全局打码接口，而不是用户个人配置的打码接口，默认关闭'''
-    geetest_url: Optional[str]
+    geetest_url: Optional[str] = None
     '''极验Geetest人机验证打码接口URL'''
     geetest_params: Optional[Dict[str, Any]] = None
     '''极验Geetest人机验证打码API发送的参数（除gt，challenge外）'''
@@ -102,13 +103,22 @@ class Preference(BaseModel):
     qrcode_wait_time: float = 300
     """等待米游社登录二维码扫描的最长时间（单位：秒）"""
 
-    @validator("qrcode_query_interval", "qrcode_wait_time", allow_reuse=True)
-    def validate_qrcode_time(cls, value: float):
+    @field_validator("qrcode_query_interval", mode="after")
+    @classmethod
+    def validate_qrcode_query_interval(cls, value: float):
         if value <= 0:
             raise ValueError("二维码登录轮询时间必须大于 0")
         return value
 
-    @validator("log_path", allow_reuse=True)
+    @field_validator("qrcode_wait_time", mode="after")
+    @classmethod
+    def validate_qrcode_wait_time(cls, value: float):
+        if value <= 0:
+            raise ValueError("二维码登录轮询时间必须大于 0")
+        return value
+
+    @field_validator("log_path", mode="after")
+    @classmethod
     def _(cls, v: Optional[Path]):
         absolute_path = v.absolute()
         if not os.path.exists(absolute_path) or not os.path.isfile(absolute_path):
@@ -178,26 +188,23 @@ class SaltConfig(BaseModel):
     SALT_BBS: str = "b0EofkfMKq2saWV9fwux18J5vzcFTlex"
     '''BBS App 接口专用createVerification/verifyVerification'''
 
-    class Config(Preference.Config):
-        pass
-
 
 class DeviceConfig(BaseModel):
     """
     设备信息
     Headers所用的各种数据，非必要请勿修改
     """
-    USER_AGENT_MOBILE: str = ("Mozilla/5.0 (iPhone; CPU iPhone OS 15_4 like Mac OS X) "
-                              "AppleWebKit/605.1.15 (KHTML, like Gecko) miHoYoBBS/2.55.1")
+    USER_AGENT_MOBILE: str = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) "
+                              "AppleWebKit/605.1.15 (KHTML, like Gecko) miHoYoBBS/2.104.0")
     '''移动端 User-Agent(Mozilla UA)'''
     USER_AGENT_PC: str = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) "
                           "Version/16.0 Safari/605.1.15")
     '''桌面端 User-Agent(Mozilla UA)'''
-    USER_AGENT_OTHER: str = "Hyperion/275 CFNetwork/1402.0.8 Darwin/22.2.0"
+    USER_AGENT_OTHER: str = "Hyperion/550 CFNetwork/3860.500.112 Darwin/25.4.0"
     '''获取用户 ActionTicket 时Headers所用的 User-Agent'''
     USER_AGENT_ANDROID: str = ("Mozilla/5.0 (Linux; Android 11; MI 8 SE Build/RQ3A.211001.001; wv) AppleWebKit/537.36 "
                                "(KHTML, like Gecko) Version/4.0 Chrome/104.0.5112.97 Mobile Safari/537.36 "
-                               "miHoYoBBS/2.55.1")
+                               "miHoYoBBS/2.104.0")
     '''安卓端 User-Agent(Mozilla UA)'''
     USER_AGENT_ANDROID_OTHER: str = "okhttp/4.9.3"
     '''安卓端 User-Agent(专用于米游币任务等)'''
@@ -218,7 +225,7 @@ class DeviceConfig(BaseModel):
     X_RPC_DEVICE_NAME_ANDROID: str = "Xiaomi MI 8 SE"
     '''安卓端 x-rpc-device_name'''
 
-    X_RPC_SYS_VERSION: str = "16.2"
+    X_RPC_SYS_VERSION: str = "18.4"
     '''Headers所用的 x-rpc-sys_version'''
     X_RPC_SYS_VERSION_ANDROID: str = "11"
     '''安卓端 x-rpc-sys_version'''
@@ -228,7 +235,7 @@ class DeviceConfig(BaseModel):
     X_RPC_CHANNEL_ANDROID: str = "miyousheluodi"
     '''安卓端 x-rpc-channel'''
 
-    X_RPC_APP_VERSION: str = "2.63.1"
+    X_RPC_APP_VERSION: str = "2.104.0"
     '''Headers所用的 x-rpc-app_version'''
     X_RPC_PLATFORM: str = "ios"
     '''Headers所用的 x-rpc-platform'''
@@ -237,30 +244,25 @@ class DeviceConfig(BaseModel):
     UA_PLATFORM: str = "\"macOS\""
     '''Headers所用的 sec-ch-ua-platform'''
 
-    class Config(Preference.Config):
-        pass
-
 
 class PluginConfig(BaseSettings):
-    preference = Preference()
-    good_list_image_config = GoodListImageConfig()
+    preference: Preference = Preference()
+    good_list_image_config: GoodListImageConfig = GoodListImageConfig()
 
 
 class PluginEnv(BaseSettings):
-    salt_config = SaltConfig()
-    device_config = DeviceConfig()
+    salt_config: SaltConfig = SaltConfig()
+    device_config: DeviceConfig = DeviceConfig()
 
-    class Config(BaseSettings.Config):
-        env_prefix = "mystool_"
-        env_file = '.env'
+    model_config = SettingsConfigDict(env_prefix="mystool_", env_file=".env", extra="ignore")
 
 
 if plugin_config_path.exists() and plugin_config_path.is_file():
-    plugin_config = PluginConfig.parse_file(plugin_config_path)
+    plugin_config = PluginConfig.model_validate_json(plugin_config_path.read_text(encoding="utf-8"))
 else:
     plugin_config = PluginConfig()
     try:
-        str_data = plugin_config.json(indent=4)
+        str_data = plugin_config.model_dump_json(indent=4)
         plugin_config_path.parent.mkdir(parents=True, exist_ok=True)
         with open(plugin_config_path, "w", encoding="utf-8") as f:
             f.write(str_data)

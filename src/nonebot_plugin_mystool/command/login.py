@@ -13,9 +13,10 @@ from nonebot.internal.matcher import Matcher
 from nonebot.internal.params import ArgStr
 from nonebot.params import Arg, T_State
 
-from ..api.common import get_ltoken_by_stoken, get_cookie_token_by_stoken, get_device_fp
-from ..api.passport_login import build_aigis_response, create_qr_login, \
-    get_cookie_token_by_passport_stoken, login_by_password, query_qr_login_status, wait_for_geetest
+from ..api.common import get_device_fp
+from ..api.passport_login import build_aigis_response, create_qr_login, exchange_token, \
+    login_by_password, query_qr_login_status, wait_for_geetest, \
+    TOKEN_TYPE_COOKIE_TOKEN, TOKEN_TYPE_LTOKEN
 from ..command.common import CommandRegistry
 from ..model import PluginDataManager, plugin_config, UserAccount, UserData, CommandUsage, BBSCookies
 from ..utils import logger, COMMAND_BEGIN, GeneralMessageEvent, GeneralPrivateMessageEvent, \
@@ -95,19 +96,14 @@ async def _save_account(event: GeneralMessageEvent, cookies: BBSCookies, device_
     staged.bbs_uid = bbs_uid
     fp_status, device_fp = await get_device_fp(account_device_id)
 
-    # 使用新扫码/账密接口返回的 stoken_v2 继续补齐 ltoken 与 cookie_token。
-    ltoken_status, updated = await get_ltoken_by_stoken(staged, account_device_id)
-    if ltoken_status and updated:
-        staged.update(updated.dict(exclude_none=True))
-    cookie_status, updated = await get_cookie_token_by_passport_stoken(
-        staged, account_device_id.replace("-", "")[:16]
-    )
-    if cookie_status and updated:
-        staged.update(updated.dict(exclude_none=True))
-    else:
-        # 保留 mystool 原有实现作为兼容兜底；主链路与 TRSS 保持一致。
-        cookie_status, updated = await get_cookie_token_by_stoken(staged, account_device_id)
-        if cookie_status and updated:
+    # App V2 令牌交换：用扫码返回的 stoken 换取 cookie_token 与 ltoken。
+    if not staged.cookie_token and staged.stoken_v2:
+        status, updated = await exchange_token(staged, TOKEN_TYPE_COOKIE_TOKEN, account_device_id)
+        if status and updated:
+            staged.update(updated.dict(exclude_none=True))
+    if not staged.ltoken and staged.stoken_v2:
+        status, updated = await exchange_token(staged, TOKEN_TYPE_LTOKEN, account_device_id)
+        if status and updated:
             staged.update(updated.dict(exclude_none=True))
 
     if not staged.is_correct():
@@ -164,7 +160,7 @@ async def handle_qr_login(event: Union[GeneralMessageEvent]):
         if not status or not result:
             await get_cookie.finish("⚠️创建米哈游登录二维码失败，请稍后重试。")
         qrcode_url, ticket, device_id = result
-        await get_cookie.send("请使用米游社 App 扫描下面的米哈游启动器登录二维码，并在 App 内确认登录。")
+        await get_cookie.send("请使用米游社 App 扫描下面的登录二维码，并在 App 内确认登录。")
         await _send_qr(get_cookie, event, qrcode_url)
 
         interval = max(float(plugin_config.preference.qrcode_query_interval), 0.1)

@@ -35,7 +35,7 @@ __plugin_meta__ = PluginMetadata(
     f"\n📨 {_command_begin}私信响应 ➢ 让机器人发送一条私信给你，主要用于QQ频道"
     f"\n📖 {_command_begin}帮助 ➢ 查看帮助信息"
     f"\n🔍 {_command_begin}帮助 <功能名> ➢ 查看目标功能详细说明"
-    "\n\n⚠️你的数据将经过机器人服务器，请确定你信任服务器所有者再使用。",
+    "\n\n⚠️坏米老更新和风控，不一定稳定。",
     extra={"version": __version__}
 )
 

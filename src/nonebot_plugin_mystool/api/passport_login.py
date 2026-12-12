@@ -17,14 +17,24 @@ from ..utils import generate_device_id, logger
 __all__ = [
     "build_aigis_response",
     "create_qr_login",
+    "exchange_token",
     "get_cookie_token_by_passport_stoken",
     "login_by_password",
     "query_qr_login_status",
     "wait_for_geetest",
+    "TOKEN_TYPE_COOKIE_TOKEN",
+    "TOKEN_TYPE_LTOKEN",
+    "TOKEN_TYPE_STOKEN",
 ]
 
 URL_CREATE_QR_LOGIN = "https://passport-api.mihoyo.com/account/ma-cn-passport/app/createQRLogin"
 URL_QUERY_QR_LOGIN_STATUS = "https://passport-api.mihoyo.com/account/ma-cn-passport/app/queryQRLoginStatus"
+URL_EXCHANGE_TOKEN = "https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange"
+
+# ma-cn-session/app/exchange 的 dst_token_type / TokenType 取值
+TOKEN_TYPE_STOKEN = 1
+TOKEN_TYPE_LTOKEN = 2
+TOKEN_TYPE_COOKIE_TOKEN = 4
 URL_LOGIN_BY_PASSWORD = "https://passport-api.mihoyo.com/account/ma-cn-passport/app/loginByPassword"
 URL_COOKIE_TOKEN_BY_STOKEN = "https://passport-api.mihoyo.com/account/auth/api/getCookieAccountInfoBySToken"
 
@@ -90,10 +100,29 @@ def _passport_headers(body: str, device_id: Optional[str] = None, aigis: str = "
     }
 
 
+def _web_headers(device_id: str, device_fp: Optional[str] = None) -> Dict[str, str]:
+    """官网 web 扫码链路请求头（对齐 passport-api.miyoushe.com 抓包）。"""
+    return {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "x-rpc-app_id": PASSPORT_APP_ID,
+        "x-rpc-client_type": "4",
+        "x-rpc-device_id": device_id,
+        "x-rpc-device_fp": device_fp or _random_string(13).lower(),
+        "x-rpc-device_name": "Microsoft Edge",
+        "x-rpc-device_model": "Microsoft Edge 158.0.0.0",
+        "x-rpc-device_os": "Windows 10 64-bit",
+        "x-rpc-game_biz": "bbs_cn",
+        "x-rpc-sdk_version": "2.60.2",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+
+
 async def create_qr_login(
     device_id: Optional[str] = None,
 ) -> Tuple[BaseApiStatus, Optional[Tuple[str, str, str]]]:
-    """创建米哈游启动器登录二维码，返回 (二维码 URL, ticket, device_id)。"""
+    """创建米游社登录二维码（App 链路），返回 (二维码 URL, ticket, device_id)。"""
     device_id = device_id or _random_string(16)
     try:
         async with httpx.AsyncClient() as client:
@@ -104,13 +133,13 @@ async def create_qr_login(
                 timeout=30,
             )
         result = response.json()
-        logger.debug(f"创建米哈游扫码登录二维码: {result}")
+        logger.debug(f"创建米游社扫码登录二维码: {result}")
         if result.get("retcode") == 0 and result.get("data", {}).get("url"):
             data = result["data"]
             return BaseApiStatus(success=True), (data["url"], data["ticket"], device_id)
         return BaseApiStatus(incorrect_return=True), None
     except (httpx.HTTPError, ValueError, KeyError):
-        logger.exception("创建米哈游扫码登录二维码失败")
+        logger.exception("创建米游社扫码登录二维码失败")
         return BaseApiStatus(network_error=True), None
 
 
@@ -118,7 +147,11 @@ async def query_qr_login_status(
     ticket: str,
     device_id: str,
 ) -> Tuple[BaseApiStatus, Optional[Tuple[str, Optional[BBSCookies]]]]:
-    """查询二维码状态；成功时返回 (状态, Cookies)，状态为 Init/Scanned/Confirmed/Expired。"""
+    """查询二维码状态；成功时返回 (状态, Cookies)，状态为 Init/Scanned/Confirmed/Expired。
+
+    App 链路确认后 tokens 列表下发 stoken（token_type=1），
+    cookie_token / ltoken 需再通过 exchange_token 交换。
+    """
     body = json.dumps({"ticket": ticket}, separators=(",", ":"), ensure_ascii=False)
     try:
         async with httpx.AsyncClient() as client:
@@ -129,7 +162,7 @@ async def query_qr_login_status(
                 timeout=30,
             )
         result = response.json()
-        logger.debug(f"查询米哈游扫码登录状态: retcode={result.get('retcode')}, status={(result.get('data') or {}).get('status')}")
+        logger.debug(f"查询米游社扫码登录状态: retcode={result.get('retcode')}, status={(result.get('data') or {}).get('status')}")
         if result.get("retcode") != 0:
             return BaseApiStatus(incorrect_return=True), ("Expired", None)
 
@@ -142,11 +175,13 @@ async def query_qr_login_status(
         tokens = data.get("tokens") or []
         uid = user_info.get("aid") or user_info.get("uid") or user_info.get("account_id")
         mid = user_info.get("mid")
-        token_info = next(
-            (item for item in tokens if item.get("name") in {"stoken", "stoken_v2"}),
-            tokens[0] if tokens else None,
-        )
+        token_info = tokens[0] if tokens else None
         token = token_info.get("token") if token_info else None
+        logger.info(
+            f"扫码登录确认: uid={uid}, mid={mid}, "
+            f"token_type={token_info.get('token_type') if token_info else None}, "
+            f"token_prefix={token[:8] if token else None}"
+        )
         if not (uid and mid and token):
             return BaseApiStatus(incorrect_return=True), None
 
@@ -155,7 +190,72 @@ async def query_qr_login_status(
         cookies.stoken = token
         return BaseApiStatus(success=True), (status, cookies)
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        logger.exception("查询米哈游扫码登录状态失败")
+        logger.exception("查询米游社扫码登录状态失败")
+        return BaseApiStatus(network_error=True), None
+
+
+def _exchange_headers(body: str, device_id: str) -> Dict[str, str]:
+    """ma-cn-session/app/exchange 请求头，对齐 App SDK RequestUtils.getHeader()。"""
+    return {
+        "User-Agent": PASSPORT_USER_AGENT,
+        "x-rpc-app_id": PASSPORT_APP_ID,
+        "x-rpc-client_type": "2",
+        "x-rpc-device_id": device_id,
+        "x-rpc-device_fp": _random_string(13).lower(),
+        "x-rpc-device_name": "iPhone",
+        "x-rpc-device_model": "iPhone10,2",
+        "x-rpc-sys_version": "18.4",
+        "x-rpc-game_biz": "bbs_cn",
+        "x-rpc-app_version": "2.104.0",
+        "x-rpc-sdk_version": "2.44.0",
+        "x-rpc-account_version": "2.44.0",
+        "x-rpc-lifecycle_id": _random_string(10).lower(),
+        "DS": _ds(body),
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+
+
+async def exchange_token(
+    cookies: BBSCookies,
+    dst_token_type: int,
+    device_id: Optional[str] = None,
+) -> Tuple[BaseApiStatus, Optional[BBSCookies]]:
+    """App V2 令牌交换：stoken -> cookie_token(TOKEN_TYPE_COOKIE_TOKEN) / ltoken(TOKEN_TYPE_LTOKEN)。"""
+    if not (cookies.stoken and cookies.mid):
+        return BaseApiStatus(incorrect_return=True), None
+    payload = {
+        "dst_token_type": dst_token_type,
+        "src_token": {"token": cookies.stoken, "token_type": TOKEN_TYPE_STOKEN},
+        "mid": cookies.mid,
+    }
+    body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                URL_EXCHANGE_TOKEN,
+                content=body,
+                headers=_exchange_headers(body, device_id or generate_device_id()),
+                timeout=30,
+            )
+        result = response.json()
+        logger.debug(f"exchange token(dst={dst_token_type}): retcode={result.get('retcode')}")
+        if result.get("retcode") != 0:
+            logger.warning(
+                f"exchange token(dst={dst_token_type}) 失败: retcode={result.get('retcode')}, "
+                f"message={result.get('message')}"
+            )
+            return BaseApiStatus(incorrect_return=True), None
+        token = ((result.get("data") or {}).get("token") or {}).get("token")
+        if not token:
+            return BaseApiStatus(incorrect_return=True), None
+        if dst_token_type == TOKEN_TYPE_COOKIE_TOKEN:
+            cookies.cookie_token = token
+        elif dst_token_type == TOKEN_TYPE_LTOKEN:
+            cookies.ltoken = token
+        return BaseApiStatus(success=True), cookies
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        logger.exception("exchange token 请求失败")
         return BaseApiStatus(network_error=True), None
 
 
@@ -181,7 +281,7 @@ async def get_cookie_token_by_passport_stoken(
                 timeout=30,
             )
         result = response.json()
-        logger.debug(
+        logger.warning(
             f"通过 Passport stoken 获取 cookie_token: retcode={result.get('retcode')}, message={result.get('message')}"
         )
         data = result.get("data") or {}

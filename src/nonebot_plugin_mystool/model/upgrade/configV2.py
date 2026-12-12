@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Union, Optional, Tuple, Any, Dict, TYPE_CHECKING
 
 from nonebot.log import logger
-from pydantic import BaseModel, BaseSettings, validator
+from pydantic import BaseModel, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ...model.common import data_path
 
@@ -72,7 +73,7 @@ class Preference(BaseModel):
     '''每日自动签到和米游社任务的定时任务执行时间，格式为HH:MM'''
     resin_interval: int = 60
     '''每次检查原神便笺间隔，单位为分钟'''
-    geetest_url: Optional[str]
+    geetest_url: Optional[str] = None
     '''极验Geetest人机验证打码接口URL'''
     geetest_params: Optional[Dict[str, Any]] = None
     '''极验Geetest人机验证打码API发送的参数（除gt，challenge外）'''
@@ -96,7 +97,8 @@ class Preference(BaseModel):
     admin_list_path: Optional[Path] = data_path / "admin_list.txt"
     """管理员名单文件路径"""
 
-    @validator("log_path", allow_reuse=True)
+    @field_validator("log_path", mode="after")
+    @classmethod
     def _(cls, v: Optional[Path]):
         absolute_path = v.absolute()
         if not os.path.exists(absolute_path) or not os.path.isfile(absolute_path):
@@ -163,26 +165,23 @@ class SaltConfig(BaseModel):
     SALT_BBS: str = "b0EofkfMKq2saWV9fwux18J5vzcFTlex"
     '''BBS App 接口专用createVerification/verifyVerification'''
 
-    class Config(Preference.Config):
-        pass
-
 
 class DeviceConfig(BaseModel):
     """
     设备信息
     Headers所用的各种数据，非必要请勿修改
     """
-    USER_AGENT_MOBILE: str = ("Mozilla/5.0 (iPhone; CPU iPhone OS 15_4 like Mac OS X) "
-                              "AppleWebKit/605.1.15 (KHTML, like Gecko) miHoYoBBS/2.55.1")
+    USER_AGENT_MOBILE: str = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) "
+                              "AppleWebKit/605.1.15 (KHTML, like Gecko) miHoYoBBS/2.104.0")
     '''移动端 User-Agent(Mozilla UA)'''
     USER_AGENT_PC: str = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                           "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Safari/605.1.15")
     '''桌面端 User-Agent(Mozilla UA)'''
-    USER_AGENT_OTHER: str = "Hyperion/275 CFNetwork/1402.0.8 Darwin/22.2.0"
+    USER_AGENT_OTHER: str = "Hyperion/550 CFNetwork/3860.500.112 Darwin/25.4.0"
     '''获取用户 ActionTicket 时Headers所用的 User-Agent'''
     USER_AGENT_ANDROID: str = ("Mozilla/5.0 (Linux; Android 11; MI 8 SE Build/RQ3A.211001.001; wv) "
                                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                               "Version/4.0 Chrome/104.0.5112.97 Mobile Safari/537.36 miHoYoBBS/2.55.1")
+                               "Version/4.0 Chrome/104.0.5112.97 Mobile Safari/537.36 miHoYoBBS/2.104.0")
     '''安卓端 User-Agent(Mozilla UA)'''
     USER_AGENT_ANDROID_OTHER: str = "okhttp/4.9.3"
     '''安卓端 User-Agent(专用于米游币任务等)'''
@@ -203,7 +202,7 @@ class DeviceConfig(BaseModel):
     X_RPC_DEVICE_NAME_ANDROID: str = "Xiaomi MI 8 SE"
     '''安卓端 x-rpc-device_name'''
 
-    X_RPC_SYS_VERSION: str = "16.2"
+    X_RPC_SYS_VERSION: str = "18.4"
     '''Headers所用的 x-rpc-sys_version'''
     X_RPC_SYS_VERSION_ANDROID: str = "11"
     '''安卓端 x-rpc-sys_version'''
@@ -213,7 +212,7 @@ class DeviceConfig(BaseModel):
     X_RPC_CHANNEL_ANDROID: str = "miyousheluodi"
     '''安卓端 x-rpc-channel'''
 
-    X_RPC_APP_VERSION: str = "2.63.1"
+    X_RPC_APP_VERSION: str = "2.104.0"
     '''Headers所用的 x-rpc-app_version'''
     X_RPC_PLATFORM: str = "ios"
     '''Headers所用的 x-rpc-platform'''
@@ -222,19 +221,14 @@ class DeviceConfig(BaseModel):
     UA_PLATFORM: str = "\"macOS\""
     '''Headers所用的 sec-ch-ua-platform'''
 
-    class Config(Preference.Config):
-        pass
-
 
 class PluginConfig(BaseSettings):
-    preference = Preference()
-    good_list_image_config = GoodListImageConfig()
+    preference: Preference = Preference()
+    good_list_image_config: GoodListImageConfig = GoodListImageConfig()
 
 
 class PluginEnv(BaseSettings):
-    salt_config = SaltConfig()
-    device_config = DeviceConfig()
+    salt_config: SaltConfig = SaltConfig()
+    device_config: DeviceConfig = DeviceConfig()
 
-    class Config(BaseSettings.Config):
-        env_prefix = "mystool_"
-        env_file = '.env'
+    model_config = SettingsConfigDict(env_prefix="mystool_", env_file=".env", extra="ignore")
