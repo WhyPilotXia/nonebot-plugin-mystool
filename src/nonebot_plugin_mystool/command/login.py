@@ -154,13 +154,18 @@ def _sent_msg_id(receipt: Any) -> Optional[int]:
 
 
 async def _recall_login_msgs(bot: Bot, msg_ids: List[int]):
-    """撤回登录二维码相关消息，仅 OneBot V11 支持。"""
-    if not isinstance(bot, OneBotV11Bot):
+    """撤回登录二维码相关消息（撤回后清空列表），仅 OneBot V11 支持。"""
+    if not isinstance(bot, OneBotV11Bot) or not msg_ids:
         return
-    for msg_id in msg_ids:
+    ids = list(msg_ids)
+    msg_ids.clear()
+    for msg_id in ids:
         try:
             await bot.delete_msg(message_id=msg_id)
-        except (ActionFailed, Exception):
+            logger.info(f"已撤回登录二维码消息: {msg_id}")
+        except ActionFailed:
+            logger.warning(f"撤回登录二维码消息失败: {msg_id}")
+        except Exception:
             logger.exception(f"撤回登录二维码消息失败: {msg_id}")
 
 
@@ -229,6 +234,9 @@ async def handle_qr_login(event: Union[GeneralMessageEvent], bot: Bot):
         finally:
             if recall_task and not recall_task.done():
                 recall_task.cancel()
+            # 登录流程结束（成功/失败/超时）也撤回二维码，避免泄露
+            if recall_ids:
+                await _recall_login_msgs(bot, recall_ids)
 
 
 @password_login.handle()
